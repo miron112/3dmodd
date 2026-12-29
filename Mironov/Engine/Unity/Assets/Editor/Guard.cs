@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -39,13 +40,20 @@ public static class Guard
             string path = $"Assets/Art/{channel}.{id}.png";
             var t = AssetImporter.GetAtPath(path) as TextureImporter;
             Check(t, "Нет карты " + path);
-            if (t.maxTextureSize != 8192 || t.npotScale!=TextureImporterNPOTScale.None || t.textureCompression!=TextureImporterCompression.Uncompressed || t.sRGBTexture != (channel=="BaseColor" || channel=="Emissive")) { t.textureType = channel == "Normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            t.sRGBTexture = channel == "BaseColor" || channel == "Emissive";
-            t.npotScale = TextureImporterNPOTScale.None;
-            t.wrapMode = TextureWrapMode.Repeat;
-            t.maxTextureSize = 8192;
-            t.textureCompression = TextureImporterCompression.Uncompressed;
-            t.SaveAndReimport(); }
+            var type=channel=="Normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            bool srgb=channel=="BaseColor" || channel=="Emissive";
+            if (t.maxTextureSize!=8192 || t.npotScale!=TextureImporterNPOTScale.None ||
+                t.textureCompression!=TextureImporterCompression.Uncompressed || t.sRGBTexture!=srgb ||
+                t.textureType!=type || t.wrapMode!=TextureWrapMode.Repeat)
+            {
+                t.textureType=type;
+                t.sRGBTexture=srgb;
+                t.npotScale=TextureImporterNPOTScale.None;
+                t.wrapMode=TextureWrapMode.Repeat;
+                t.maxTextureSize=8192;
+                t.textureCompression=TextureImporterCompression.Uncompressed;
+                t.SaveAndReimport();
+            }
             var map = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             Check(map && map.wrapMode == TextureWrapMode.Repeat, path);
             m.SetTexture("_" + channel, map);
@@ -65,7 +73,7 @@ public static class Guard
         light.shadowNormalBias = .17f;
     }
 
-    static void Capture(Camera camera)
+    static void Capture(Camera camera, string file = "Guard")
     {
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
         {
@@ -85,11 +93,12 @@ public static class Guard
             RenderTexture.active = rt;
             image.ReadPixels(new Rect(0,0,W,H),0,0);
             image.Apply();
-            File.WriteAllBytes("Guard.png", image.EncodeToPNG());
+            File.WriteAllBytes(file+".png", image.EncodeToPNG());
             var pixels = image.GetPixels32();
             int pink = pixels.Count(x=>x.r>240 && x.g<20 && x.b>240);
             Check(pink < pixels.Length/100, "Ошибка шейдера при рендере.");
-            Check(pixels.Any(x=>x.r>120 && x.r>x.b*1.1f), "Нет тёплых деталей в кадре.");
+            if (file=="Guard") Check(pixels.Any(x=>x.r>120 && x.r>x.b*1.1f), "Нет тёплых деталей в кадре.");
+            Debug.Log($"Guard: {file}.png pinkPixels={pink}");
         }
         finally
         {
@@ -108,6 +117,113 @@ public static class Guard
         var points = mesh.vertices.Select(v=>skin.transform.rotation*v + skin.transform.position).ToArray();
         Object.DestroyImmediate(mesh);
         return points;
+    }
+
+    // В каждой точке времени сравниваем положение всех вершин с предыдущей позой.
+    static void InspectLoop(GameObject hero, AnimationClip clip, SkinnedMeshRenderer[] skins, Camera camera)
+    {
+        var frames = Mathf.RoundToInt(clip.length*clip.frameRate);
+        var results = new List<string>{"frame,time_s,mesh,step_m,from_start_m"};
+        var initial = new Vector3[skins.Length][];
+        var last = new Vector3[skins.Length][];
+        float maxStep=0, maxSeam=0;
+        for (int i=0;i<=frames;i++)
+        {
+            float t=i/clip.frameRate;
+            clip.SampleAnimation(hero,t);
+            for (int j=0;j<skins.Length;j++)
+            {
+                var now=Baked(skins[j]);
+                if (i==0) last[j]=initial[j]=now;
+                float step=0, drift=0;
+                for (int k=0;k<now.Length;k++)
+                {
+                    step=Mathf.Max(step,(now[k]-last[j][k]).sqrMagnitude);
+                    drift=Mathf.Max(drift,(now[k]-initial[j][k]).sqrMagnitude);
+                }
+                step=Mathf.Sqrt(step);
+                drift=Mathf.Sqrt(drift);
+                Check(!float.IsNaN(step) && !float.IsInfinity(step),"Ошибка деформации "+skins[j].name);
+                maxStep=Mathf.Max(maxStep,step);
+                if (i==frames) maxSeam=Mathf.Max(maxSeam,drift);
+                results.Add(FormattableString.Invariant($"{i},{t:F6},{skins[j].name},{step:F7},{drift:F7}"));
+                last[j]=now;
+            }
+            if (i==0 || i==frames) Capture(camera,i==0?"LoopStart":"LoopEnd");
+        }
+        File.WriteAllLines("Loop.csv",results);
+        Debug.Log($"Guard: samples={frames+1} meshes={skins.Length} maxStep={maxStep} m maxSeam={maxSeam} m");
+        Check(maxSeam<.005f,"Нарушена цикличность деформации.");
+        clip.SampleAnimation(hero,0);
+    }
+
+    static void Views(Camera camera, Vector3 center, float h, float front)
+    {
+        var tr=camera.transform;
+        var pos=tr.position;
+        var rot=tr.rotation;
+        camera.orthographic=true;
+        camera.orthographicSize=.606f*h;
+        foreach (var direction in new[]{Vector3.forward*front,Vector3.right,-Vector3.forward*front})
+        {
+            tr.position=center+direction*3*h;
+            tr.LookAt(center);
+            Capture(camera,direction.x!=0?"Side":direction.z==front?"Front":"Back");
+        }
+        camera.orthographic=false;
+        tr.SetPositionAndRotation(pos,rot);
+    }
+
+    static void ActionScene(GameObject hero, Camera camera, GameObject ground, float front,
+        Dictionary<string,Material> tiles)
+    {
+        const string path="Assets/Art/Action.fbx";
+        const string output="Assets/Action.unity";
+        var source=AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (!source)
+        {
+            Debug.LogWarning("Guard: Action.fbx отсутствует, создан только Guard.unity.");
+            return;
+        }
+        Object.DestroyImmediate(hero);
+        var actor=(GameObject)PrefabUtility.InstantiatePrefab(source);
+        PrefabUtility.UnpackPrefabInstance(actor,PrefabUnpackMode.Completely,InteractionMode.AutomatedAction);
+        var used=new HashSet<string>();
+        var renderers=actor.GetComponentsInChildren<Renderer>();
+        Check(renderers.Length>0,"В Action.fbx нет геометрии.");
+        var box=renderers[0].bounds;
+        foreach(var r in renderers)
+        {
+            box.Encapsulate(r.bounds);
+            r.sharedMaterials=r.sharedMaterials.Select(m=>{
+                var id=Regex.Match(m.name,@"1\d{3}").Value;
+                Check(tiles.ContainsKey(id),"Нет материала для "+m.name);
+                used.Add(id);
+                return tiles[id];
+            }).ToArray();
+        }
+        Check(used.SetEquals(tiles.Keys),"В Action.fbx есть пропущенные тайлы.");
+        Check(box.size.y>1.3f && box.size.y<3f,"Неверный масштаб Action.fbx.");
+        ground.transform.position=Vector3.up*(box.min.y-.002f);
+        // Запас на перспективу и ширину взмаха меча при портретном кадре 4:5.
+        var view=new Vector3(-.25f,-.062f,front).normalized;
+        camera.transform.position=box.center+view*5;
+        camera.transform.LookAt(box.center);
+        float d=0;
+        float tangent=Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f);
+        for(int i=0;i<8;i++)
+        {
+            var p=Vector3.Scale(box.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
+            var v=camera.transform.InverseTransformDirection(p);
+            d=Mathf.Max(d,Mathf.Max(Mathf.Abs(v.x)/.8f,Mathf.Abs(v.y))*1.07f/tangent-v.z);
+        }
+        camera.transform.position=box.center+view*d;
+        var scene=actor.scene;
+        Check(EditorSceneManager.SaveScene(scene,output),"Не удалось сохранить Action.unity.");
+        EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(Scene,true),new EditorBuildSettingsScene(output,true)};
+        Capture(camera,"Action");
+        Debug.Log($"ACTION_OK tiles={used.Count} bounds={box}");
+        EditorSceneManager.OpenScene(Scene);
     }
 
     [MenuItem("Guard/Build")]
@@ -209,7 +325,10 @@ public static class Guard
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(Scene,true)};
         clip.SampleAnimation(hero,1.25f);
         Capture(camera);
+        Views(camera,bounds.center,h,front);
         clip.SampleAnimation(hero,0);
+        InspectLoop(hero,clip,skins,camera);
+        ActionScene(hero,camera,ground,front,tiles);
         Debug.Log($"GUARD_OK tiles={ids.Length} maps={ids.Length*7} skins={skins.Length}");
     }
 }

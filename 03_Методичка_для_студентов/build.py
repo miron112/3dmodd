@@ -34,6 +34,9 @@ def tube(a,c,r,m='steel',bone='Spine',n=16,profile=None,depth=1,fold=0):
    for j in range(N):
     q=2*pi*j/N
     rad=r*k*(1+fold*sin(12*q+2*t))
+    if m in ('cloth','velvet'):
+     rad*=1+.022*sin(14*q+4*t)+.013*sin(23*q-3*t)
+    if m in ('boot','strap'):rad*=1+.011*sin(9*q+5*t)
     ring.append(a.lerp(c,t)+rad*(-sin(q)*x+cos(q)*depth*y))
    rings.append(ring)
   # Крышки с отдельными вершинами полюсов
@@ -78,10 +81,29 @@ for m,t0,t1,off in [('cloth',0,1,0),('gold',.035,.045,.004),('gold',.087,.094,.0
    row=[]
    for i in range(N+1):
     u=2*i/N-1
-    row.append(V((u*(.65-.35*t)+.18*(1-t)**2,.16+.26*(1-t)-.14*u*u+.049*sin(24*u+3*t)*(1.3-t)+off,.245+1.385*t+.052*cos(8*u)*(1-t))))
+    # Складки расходятся от застёжек. Плечевая кромка лежит под воротом.
+    f=min(1,max(0,(t-.57)/.43))
+    e=f*f*(3-2*f)
+    x=u*(.65-.35*t-.057*e)+.18*(1-t)**2
+    y=.16+.26*(1-t)-.14*u*u+.049*sin(24*u+3*t)*(1.3-t)+off
+    y=(1-e)*y+e*(.236+.16*(1-t)-.071*u*u+.014*sin(24*u+3*t)+off)
+    z=.245+1.385*t+.052*cos(8*u)*(1-t)-.081*e
+    row.append(V((x,y,z)))
    grid.append(row)
   return grid
  parts.append((cloak,68,48 if t1==1 else 4,m,'Cape',True))
+# Перекрывающиеся пластины на поясе, бронзовые заклёпки и подвесы
+for side in [-1,1]:
+ for j in range(3):
+  x=side*(.053+.091*j);y=-.18+.017*j*j
+  for k in range(3):
+   z=.857+.054*k
+   tube((x,y-.023,z-.044),(x,y,z+.04),.054,'black' if k%2 else 'steel','Thigh.L' if side>0 else 'Thigh.R',8,depth=.34)
+   line((x-.042,y-.04,z-.025),(x+.042,y-.04,z-.025),.004,'gold','Thigh.L' if side>0 else 'Thigh.R',6)
+  orb((x,y-.03,.995),(.01,.01,.01))
+ for j in range(6):
+  q=.35+.33*j
+  orb((side*(.327+.118*cos(q)),-.175*sqrt(1-(.118*cos(q)/.149)**2-(.066*sin(q)/.095)**2),1.486+.066*sin(q)),(.009,.009,.009),'gold','Upper.L' if side>0 else 'Upper.R',7,5)
 for j in range(4):
  band(1.535+j*.041,.356-j*.046,.24-j*.022,'cloth' if j!=2 else 'velvet',h=.084)
 for s in [-1,1]:
@@ -177,15 +199,15 @@ def card(j):
   rows=[]
   for k in range(11):
    t=k/10
-   z=1.727-.01*layer-(.19-.091*abs(u)+.016*sin(phase)+.016*sin(phase))*t
-   x=.115*u*(1-.38*t)+.006*sin(5*t+phase)
-   y=-.177+.087*u*u-.008*layer-.031*sin(t*pi)
+   z=1.735-.007*layer-(.194-.095*abs(u)+.026*sin(phase))*t
+   x=.116*u*(1-.61*t)+.009*sin(7*t+phase)+.005*sin(11*t+phase)
+   y=-.177+.087*u*u-.008*layer-.045*sin(t*pi)-.012*t
    if typ==1:x*=1.11;z+=.018
    if typ==2:
     x=(1 if u>0 else -1)*(.008+.089*t+.013*abs(u))
     y=-.217+.05*t-.006*layer
     z=1.714-.066*t*t-.013*abs(u)
-   rows.append([V((x+(i/5-.5)*.032*(1-.86*t),y+.002*cos(i),z+.003*sin(i)+.008*sin(phase))) for i in range(6)])
+   rows.append([V((x+(i/5-.5)*.029*(1-.94*t),y+.002*cos(i),z+.003*sin(i)+.008*sin(phase))) for i in range(6)])
   return rows
  return create,5,20,['ash','hair','snow','hair','snow','hair'][layer],H,True
 # Бюджет меняем числом сегментов поперечного сечения
@@ -207,7 +229,14 @@ for idx,(fn,n,k,m,bn,g) in enumerate(parts+[card(i) for i in range(120)]):
    faces.append(ids);coords.append([(x/N,y/(len(grid)-1)) for x,y in uv])
   start+=len(row)
  area=sum((vs[f[i]]-vs[f[0]]).cross(vs[f[i+1]]-vs[f[0]]).length/2 for f in faces for i in range(1,len(f)-1))
- cover=1 if g else 1-1/(len(grid)-1)
+ # Распределяем V по площади полос, включая треугольники на полюсах
+ lengths=[]
+ for j in range(len(grid)-1):
+  strip=faces[j*N:(j+1)*N]
+  lengths.append(sum((vs[f[i]]-vs[f[0]]).cross(vs[f[i+1]]-vs[f[0]]).length/2 for f in strip for i in range(1,len(f)-1))*(2 if len(strip[0])==3 else 1))
+ levels=np.cumsum([0]+lengths)/sum(lengths)
+ coords=[[(u,float(levels[round(v*(len(grid)-1))])) for u,v in face] for face in coords]
+ cover=area/sum(lengths)
  pieces.append(dict(v=vs,f=faces,uv=coords,m=m,bn=bn,area=area,w=area/cover,cover=cover,hair=idx>=len(parts)))
 print('budget',factor,[sum(len(f)-2 for p in pieces if p['hair']==h for f in p['f']) for h in (False,True)],flush=True)
 tiles=[[] for i in range(7)]
@@ -249,10 +278,34 @@ def maps(tile,size,num):
   if m in ['cloth','pants','velvet']:detail+=.055*np.sin(X*2.7)*np.cos(Y*2.7)+.06*ridges
   if m in ['boot','strap','skin']:detail+=.07*np.sin(23*U+np.sin(14*T))*np.cos(T*29)+grain*.023
   if p['hair']:
-   detail+=.19*ridges
-   opacity[sl]=np.where((ridges<-.73)&(T>.17),0,255)
+   strands=np.sin(47*U+2*np.sin(T*8)+.4*grain)
+   detail+=.19*ridges+.18*strands-.15*(1-T)
+   opacity[sl]=np.where(((strands<-.48)&(T>.11))|((U-.5)**2>.21-.075*T),0,255)
+  # Неравномерное истирание выступов, поры и нити вышивки
+  pigment=np.zeros_like(T)
+  if m in ('gold','edge','steel','black'):
+   wear=np.exp(-np.minimum(abs(T),abs(1-T))*25)
+   scratches=(np.abs(np.sin(39*U+13*T+.12*np.sin(23*T)))<.03)&(np.sin(17*T+7*U)>.42)
+   detail+=wear*(.12+.09*grain)+scratches*.52
+   detail-=.075*(np.sin(33*U+4*np.sin(17*T))>.86)*(grain>.25)
+  if m in ('boot','strap'):
+   detail+=.26*((np.abs(T-.23)<.023)|(np.abs(T-.78)<.023))*(np.cos(92*U)>.1)
+   detail-=.17*(np.abs(np.sin(68*U+np.sin(28*T)))<.073)
+  if m in ('cloth','velvet'):
+   # Ромбическая кайма с вписанной восьмилучевой розеткой
+   A=np.abs((U*18)%1-.5);B=np.abs((T*8)%1-.5)
+   motif=(abs(A+B-.39)<.05)|(abs(A+B-.22)<.036)
+   pigment=np.where(motif&((T<.14)|(T>.86)),.9,0).astype('f')
+   if p['bn']=='Cape' and p['area']>.4:
+    P=(U-.5)*1.48;Q=T-.56
+    R=np.sqrt(P*P+Q*Q);angle=np.arctan2(Q,P)
+    star=np.minimum(np.maximum(abs(P),abs(Q)),(abs(P)+abs(Q))*.7071)
+    pigment+=.85*((abs(star-.127)<.006)|(abs(star-.087)<.003)|(abs(R-.206)<.004)|(abs(R-.222)<.003)|(abs(R-.05-.024*np.cos(8*angle))<.006))
+   detail+=pigment*.14
   shade=1-.21*np.exp(-np.minimum(abs(T),abs(T-1))*16)
   color[sl]=np.clip(rgb*(1+detail[:,:,None]),0,255)
+  if m in ('cloth','velvet'):
+   color[sl]=np.clip(color[sl]*(1-pigment[:,:,None])+pigment[:,:,None]*np.array([231,162,69],dtype='f'),0,255)
   metal[sl]=mt*255;rough[sl]=np.clip(255*(ro+detail),0,255)
   ao[sl]=255*shade
   if m=='ember':em[sl]=[255,112,12]
@@ -308,6 +361,25 @@ def mesh(hair):
  return o
 major,hair=mesh(False),mesh(True)
 
+# Градиенты веса на подоле и у подбородка
+def gradient(obj,base,child,top,bottom):
+ group=obj.vertex_groups[base]
+ target=obj.vertex_groups.new(name=child)
+ for v in obj.data.vertices:
+  if not any(g.group==group.index for g in v.groups):continue
+  t=max(0,min(1,(top-v.co.z)/(top-bottom)))
+  w=t*t*(3-2*t)
+  if w>0:
+   target.add([v.index],w,'REPLACE')
+   if w==1:group.remove([v.index])
+   else:group.add([v.index],1-w,'REPLACE')
+gradient(major,'Cape','Hem',1.18,.43)
+gradient(hair,'Head','Beard',1.70,1.535)
+bones['Hem']=((0,.26,.88),(0,.43,.28),'Cape')
+bones['Beard']=((0,-.17,1.71),(0,-.19,1.51),'Head')
+for side in ['.L','.R']:
+ ankle=V(bones['Shin'+side][1])
+ bones['IK'+side]=(ankle,ankle+V((0,-.17,0)),None)
 def rig():
  arm=b.data.armatures.new('Guard')
  ob=b.data.objects.new('GuardRig',arm);sc.collection.objects.link(ob)
@@ -316,7 +388,16 @@ def rig():
  for name,(a,c,parent) in bones.items():
   bone=arm.edit_bones.new(name);bone.head=a;bone.tail=c
   if parent:bone.parent=arm.edit_bones[parent]
+  if name.startswith('IK'):bone.use_deform=False
  b.ops.object.mode_set(mode='OBJECT')
+ for side in ['.L','.R']:
+  shin=ob.pose.bones['Shin'+side]
+  ik=shin.constraints.new('IK');ik.name='Foot plant';ik.target=ob;ik.subtarget='IK'+side
+  ik.chain_count=2;ik.use_stretch=False;ik.iterations=80
+  shin.ik_stretch=0;shin.lock_ik_y=True;shin.lock_ik_z=True
+  shin.use_ik_limit_x=True;shin.ik_min_x=-.41;shin.ik_max_x=1.89
+  limit=ob.pose.bones['Fore'+side].constraints.new('LIMIT_ROTATION')
+  limit.owner_space='LOCAL';limit.use_limit_x=True;limit.min_x=-.7;limit.max_x=.85
  for obj in [major,hair]:
   obj.parent=ob;obj.modifiers.new('Skin','ARMATURE').object=ob
  sc.frame_start=1;sc.frame_end=151;sc.render.fps=30
@@ -324,9 +405,13 @@ def rig():
   p=ob.pose.bones[name];p.rotation_mode='XYZ';p.rotation_euler=v;p.keyframe_insert('rotation_euler',frame=f)
  for f in range(1,152,5):
   t=(f-1)*pi/75
+  root=ob.pose.bones['Root']
+  root.location=(.017*sin(t),-.009*(1-cos(2*t)),0);root.keyframe_insert('location',frame=f)
+  pose('Hem',(.086*sin(2*t-1.08),.09*cos(t-.65),.14*sin(t-1.21)),f)
+  pose('Beard',(.058*sin(2*t-.65),.045*cos(t),.075*sin(t-.76)),f)
   pose('Head',(.05*cos(2*t),.55*sin(t),.047*sin(2*t)),f)
   pose('Spine',(.035*sin(2*t),.078*sin(t),.064*sin(t)),f)
-  pose('Cape',(.112*sin(2*t-.55),.09*cos(t),.085*sin(t-.7)),f)
+  pose('Cape',(.086*sin(2*t-.55),.09*cos(t),.085*sin(t-.7)),f)
   for s,l in [(1,'.L'),(-1,'.R')]:
    pose('Upper'+l,(.056*sin(t*s),0,.05*sin(2*t)),f)
    pose('Fore'+l,(.052*sin(2*t-.52),0,.033*cos(t)),f)
@@ -349,8 +434,8 @@ light('Fire',(-1.7,.8,1.5),260,(1,.24,.1),1.3)
 light('Fill',(2,-3,1.6),130,(.6,.79,1),2.4)
 sc.world=b.data.worlds.new('Night');sc.world.color=(.024,.033,.063)
 cam=b.data.objects.new('Camera',b.data.cameras.new('Portrait'));sc.collection.objects.link(cam);sc.camera=cam
-sc.render.engine='CYCLES';sc.cycles.samples=9;sc.cycles.use_denoising=True
-sc.render.resolution_percentage=100;sc.render.image_settings.file_format='PNG'
+sc.render.engine='CYCLES';sc.cycles.samples=6;sc.cycles.use_denoising=True
+sc.render.resolution_percentage=100;sc.render.use_simplify=False;sc.render.use_stamp_filename=False;sc.render.image_settings.file_format='PNG'
 sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast'
 sc.use_nodes=True;nt=sc.node_tree;nt.nodes.clear()
 rl=nt.nodes.new('CompositorNodeRLayers');gl=nt.nodes.new('CompositorNodeGlare');gl.glare_type='FOG_GLOW';gl.quality='HIGH'
@@ -376,9 +461,21 @@ def render(portrait):
  b.ops.render.render(write_still=True)
 o=major
 sub=o.modifiers.new('Fine surface','SUBSURF');sub.levels=2;sub.render_levels=2
-grain=b.data.textures.new('Hammered','CLOUDS');grain.noise_scale=.018
+grain=b.data.textures.new('Hammered','CLOUDS');grain.noise_scale=.012
 d=o.modifiers.new('Micro relief','DISPLACE');d.texture=grain;d.strength=.0015
+# Углубления и чеканка на твёрдой поверхности
+for name,kind,scale,amount,materials in [('Leather pores','VORONOI',.007,.0018,['strap','boot']),('Drape','CLOUDS',.084,.015,['velvet','cloth','pants']),('Forging','VORONOI',.026,.00085,['steel','edge','gold'])]:
+ vg=o.vertex_groups.new(name=name);start=0;ids=[]
+ for p in pieces:
+  if p['hair']:continue
+  if p['m'] in materials:ids.extend(range(start,start+len(p['v'])))
+  start+=len(p['v'])
+ vg.add(ids,1,'REPLACE')
+ stamp=b.data.textures.new(name,kind);stamp.noise_scale=scale
+ mod=o.modifiers.new(name,'DISPLACE');mod.texture=stamp;mod.strength=amount;mod.vertex_group=name
 save('Guard_HP.blend')
+for name in ['Leather pores','Drape','Forging']:
+ o.modifiers.remove(o.modifiers[name]);o.vertex_groups.remove(o.vertex_groups[name])
 o.modifiers.remove(d);o.modifiers.remove(sub)
 
 
@@ -389,6 +486,19 @@ sc.frame_set(115)
 arm.animation_data_clear()
 for key,v in {'Spine':(.16,-.32,-.13),'Head':(-.14,.28,.1),'Upper.L':(.23,.2,.39),'Cape':(.4,-.17,.23),'Thigh.R':(.39,0,-.1),'Shin.R':(-.55,0,.1)}.items():
  arm.pose.bones[key].rotation_euler=v
+for side in ['.L','.R']:
+ arm.pose.bones['Shin'+side].constraints[0].influence=0
+b.context.view_layer.update()
+# Только зафиксированные поверхности без скелета и постамента
+b.ops.object.select_all(action='DESELECT')
+copies=[]
+for source in (major,hair):
+ geo=b.data.meshes.new_from_object(source.evaluated_get(b.context.evaluated_depsgraph_get()))
+ obj=b.data.objects.new(source.name+'_Action',geo);sc.collection.objects.link(obj)
+ obj.select_set(True);copies.append(obj)
+b.ops.export_scene.fbx(filepath=str(engine/'Action.fbx'),use_selection=True,bake_anim=False,path_mode='STRIP')
+for obj in copies:b.data.objects.remove(obj,do_unlink=True)
+b.context.view_layer.objects.active=arm
 b.ops.mesh.primitive_cylinder_add(vertices=96,radius=1.09,depth=.104,location=(0,0,-.053))
 base=b.context.object;base.name='Basalt'
 stone=b.data.materials.new('Basalt');stone.diffuse_color=(.038,.052,.082,1);stone.metallic=.42;stone.roughness=.38
@@ -397,3 +507,4 @@ bev=base.modifiers.new('Rim','BEVEL');bev.width=.025;bev.segments=3
 sc.render.filepath='//../Render/Action.png'
 save('Action.blend')
 render(False)
+
