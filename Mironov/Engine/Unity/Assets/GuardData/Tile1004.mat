@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Tile1004
-  m_Shader: {fileID: 4800000, guid: 46b92e155483cf94cacc54990e835a47, type: 3}
+  m_Shader: {fileID: 4800000, guid: 2d53754af8a9e5e4395a5eec67bc52fd, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -24,31 +24,31 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _AO:
-        m_Texture: {fileID: 2800000, guid: badd1e26e58c64145a4e35e2726183b6, type: 3}
+        m_Texture: {fileID: 2800000, guid: 01fa79732d8e53d439b332090d3adb6d, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BaseColor:
-        m_Texture: {fileID: 2800000, guid: 4b5efd5e7c74cd54e9eb866e52e35b57, type: 3}
+        m_Texture: {fileID: 2800000, guid: 397f51fe3a2fe50459720ff3fdfd6fee, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Emissive:
-        m_Texture: {fileID: 2800000, guid: fa24c519252de5d4abbc29d89e7423a1, type: 3}
+        m_Texture: {fileID: 2800000, guid: 254424b817d8a384d84dfea4dbfa2f20, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Metal:
-        m_Texture: {fileID: 2800000, guid: 0e3609c235a0bf1448a86c97a1923210, type: 3}
+        m_Texture: {fileID: 2800000, guid: 8b72fae2c6fbbb84c9a4e2c7c3808e1b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Normal:
-        m_Texture: {fileID: 2800000, guid: 739dc649d74d03f4eae697e2ef05628e, type: 3}
+        m_Texture: {fileID: 2800000, guid: 609f456dd1a57ba44ba2884a67357090, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Opacity:
-        m_Texture: {fileID: 2800000, guid: 420a79e5a26e7a04582190c229cb00ac, type: 3}
+        m_Texture: {fileID: 2800000, guid: 0ca85c73aa4170540962a905cf2cf4cb, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Roughness:
-        m_Texture: {fileID: 2800000, guid: 735d7573519d3be4cbd21d4c45a4a33e, type: 3}
+        m_Texture: {fileID: 2800000, guid: fe2bee77f9756ec4dac3c0fc5e1dc489, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
