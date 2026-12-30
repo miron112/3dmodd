@@ -10,6 +10,24 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
+// Ограничение применяется до распаковки карт в видеопамять и только к материалам витязя.
+public sealed class GuardTextureImport : AssetPostprocessor
+{
+    void OnPreprocessTexture()
+    {
+        var m=Regex.Match(assetPath,@"^Assets/Art/(BaseColor|Normal|Emissive|Opacity|Metal|Roughness|AO)\.1\d{3}\.png$");
+        if (!m.Success) return;
+        var t=(TextureImporter)assetImporter;
+        var channel=m.Groups[1].Value;
+        t.maxTextureSize=2048;
+        t.textureType=channel=="Normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        t.sRGBTexture=channel=="BaseColor" || channel=="Emissive";
+        t.npotScale=TextureImporterNPOTScale.None;
+        t.wrapMode=TextureWrapMode.Repeat;
+        t.textureCompression=TextureImporterCompression.Uncompressed;
+    }
+}
+
 public static class Guard
 {
     const string Model = "Assets/Art/Guard.fbx";
@@ -42,7 +60,7 @@ public static class Guard
             Check(t, "Нет карты " + path);
             var type=channel=="Normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
             bool srgb=channel=="BaseColor" || channel=="Emissive";
-            if (t.maxTextureSize!=8192 || t.npotScale!=TextureImporterNPOTScale.None ||
+            if (t.maxTextureSize!=2048 || t.npotScale!=TextureImporterNPOTScale.None ||
                 t.textureCompression!=TextureImporterCompression.Uncompressed || t.sRGBTexture!=srgb ||
                 t.textureType!=type || t.wrapMode!=TextureWrapMode.Repeat)
             {
@@ -50,12 +68,12 @@ public static class Guard
                 t.sRGBTexture=srgb;
                 t.npotScale=TextureImporterNPOTScale.None;
                 t.wrapMode=TextureWrapMode.Repeat;
-                t.maxTextureSize=8192;
+                t.maxTextureSize=2048;
                 t.textureCompression=TextureImporterCompression.Uncompressed;
                 t.SaveAndReimport();
             }
             var map = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            Check(map && map.wrapMode == TextureWrapMode.Repeat, path);
+            Check(map && map.wrapMode == TextureWrapMode.Repeat && Mathf.Max(map.width,map.height)<=2048, path);
             m.SetTexture("_" + channel, map);
         }
         return m;
@@ -114,7 +132,10 @@ public static class Guard
     {
         var mesh = new Mesh();
         skin.BakeMesh(mesh,false);
-        var points = mesh.vertices.Select(v=>skin.transform.rotation*v + skin.transform.position).ToArray();
+        var points=mesh.vertices;
+        var position=skin.transform.position;
+        var rotation=skin.transform.rotation;
+        for(int i=0;i<points.Length;i++) points[i]=rotation*points[i]+position;
         Object.DestroyImmediate(mesh);
         return points;
     }
@@ -123,10 +144,11 @@ public static class Guard
     static void InspectLoop(GameObject hero, AnimationClip clip, SkinnedMeshRenderer[] skins, Camera camera)
     {
         var frames = Mathf.RoundToInt(clip.length*clip.frameRate);
-        var results = new List<string>{"frame,time_s,mesh,step_m,from_start_m"};
+        var results = new List<string>{"frame,time_s,mesh,step_m,from_start_m,cycle,absolute_time_s"};
         var initial = new Vector3[skins.Length][];
         var last = new Vector3[skins.Length][];
         float maxStep=0, maxSeam=0;
+        for (int cycle=1;cycle<=2;cycle++)
         for (int i=0;i<=frames;i++)
         {
             float t=i/clip.frameRate;
@@ -134,7 +156,7 @@ public static class Guard
             for (int j=0;j<skins.Length;j++)
             {
                 var now=Baked(skins[j]);
-                if (i==0) last[j]=initial[j]=now;
+                if (i==0 && cycle==1) last[j]=initial[j]=now;
                 float step=0, drift=0;
                 for (int k=0;k<now.Length;k++)
                 {
@@ -146,13 +168,15 @@ public static class Guard
                 Check(!float.IsNaN(step) && !float.IsInfinity(step),"Ошибка деформации "+skins[j].name);
                 maxStep=Mathf.Max(maxStep,step);
                 if (i==frames) maxSeam=Mathf.Max(maxSeam,drift);
-                results.Add(FormattableString.Invariant($"{i},{t:F6},{skins[j].name},{step:F7},{drift:F7}"));
+                results.Add(FormattableString.Invariant($"{i},{t:F6},{skins[j].name},{step:F7},{drift:F7},{cycle},{(cycle-1)*clip.length+t:F6}"));
                 last[j]=now;
             }
-            if (i==0 || i==frames) Capture(camera,i==0?"LoopStart":"LoopEnd");
+            string prefix=cycle==1?"Loop":"Loop2";
+            if (i==0 || i==frames) Capture(camera,prefix+(i==0?"Start":"End"));
+            if (i==1 || i==38 || i==75 || i==113 || i==149) Capture(camera,prefix+"_"+i.ToString("D3"));
         }
         File.WriteAllLines("Loop.csv",results);
-        Debug.Log($"Guard: samples={frames+1} meshes={skins.Length} maxStep={maxStep} m maxSeam={maxSeam} m");
+        Debug.Log($"Guard: cycles=2 samples={2*(frames+1)} meshes={skins.Length} maxStep={maxStep} m maxSeam={maxSeam} m");
         Check(maxSeam<.005f,"Нарушена цикличность деформации.");
         clip.SampleAnimation(hero,0);
     }
@@ -172,6 +196,85 @@ public static class Guard
         }
         camera.orthographic=false;
         tr.SetPositionAndRotation(pos,rot);
+    }
+
+    // Каждая сфера берёт все семь каналов из одного фактического острова.
+    static void Samples(Camera camera, Dictionary<string,Material> tiles)
+    {
+        const string input="Assets/Art/Swatches.csv";
+        if (!File.Exists(input)) return;
+        var rows=File.ReadAllLines(input).Where(s=>!string.IsNullOrWhiteSpace(s)).ToArray();
+        if (rows.Length==0) return;
+        var root=new GameObject("Samples");
+        root.transform.position=new Vector3(100,0,0);
+        var copies=new List<Material>();
+        var report=new List<string>{"row,column,material,udim,x,y,width,height"};
+        var preview=root.AddComponent<Camera>();
+        preview.CopyFrom(camera);
+        preview.enabled=false;
+        preview.orthographic=true;
+        int height=(rows.Length+3)/4;
+        preview.orthographicSize=Mathf.Max(2.6f,height*.5f+.1f);
+        preview.transform.rotation=Quaternion.Euler(0,180,0);
+        var sphere=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+        Check(sphere,"Нет стандартной сферы Unity");
+        try
+        {
+            for (int i=0;i<rows.Length;i++)
+            {
+                var fields=rows[i].Split(',');
+                var uv=fields.Skip(2).Select(v=>float.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                var m=new Material(tiles[fields[1]]);
+                copies.Add(m);
+                m.SetTextureOffset("_BaseColor",new Vector2(uv[0]+uv[2]*.03f,uv[1]+uv[3]*.03f));
+                m.SetTextureScale("_BaseColor",new Vector2(uv[2]*.94f,uv[3]*.94f));
+                var swatch=new GameObject(fields[0],typeof(MeshFilter),typeof(MeshRenderer));
+                swatch.transform.SetParent(root.transform,false);
+                swatch.transform.localPosition=new Vector3(i%4-1.5f,(height-1)*.5f-i/4,8f);
+                swatch.transform.localScale=Vector3.one*.91f;
+                swatch.GetComponent<MeshFilter>().sharedMesh=sphere;
+                swatch.GetComponent<MeshRenderer>().sharedMaterial=m;
+                report.Add($"{i/4+1},{i%4+1},{rows[i]}");
+            }
+            Capture(preview,"Swatches");
+            File.WriteAllLines("Swatches.csv",report);
+            Debug.Log($"SWATCHES_OK count={rows.Length}");
+        }
+        finally
+        {
+            Object.DestroyImmediate(root);
+            foreach(var m in copies) Object.DestroyImmediate(m);
+        }
+    }
+
+    static GameObject Plinth(float y)
+    {
+        var ground=new GameObject("Basalt");
+        ground.transform.position=Vector3.up*(y-.001f);
+        var standard=Shader.Find("Standard");
+        var stone=Surface("Stone",standard);
+        stone.color=new Color(.085f,.102f,.136f);
+        stone.SetFloat("_Glossiness",.27f);
+        var trim=Surface("Brass",standard);
+        trim.color=new Color(.61f,.355f,.13f);
+        trim.SetFloat("_Metallic",.72f);
+        trim.SetFloat("_Glossiness",.62f);
+        var mesh=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
+        Check(mesh,"Нет стандартного цилиндра Unity");
+        void Disc(string name,float top,float radius,float depth,Material m)
+        {
+            var part=new GameObject(name,typeof(MeshFilter),typeof(MeshRenderer));
+            part.transform.SetParent(ground.transform,false);
+            part.transform.localScale=new Vector3(radius*2,depth*.5f,radius*2);
+            part.transform.localPosition=Vector3.down*(top+depth*.5f);
+            part.GetComponent<MeshFilter>().sharedMesh=mesh;
+            part.GetComponent<MeshRenderer>().sharedMaterial=m;
+        }
+        Disc("Crown",0,.59f,.026f,stone);
+        Disc("Band",.026f,.594f,.007f,trim);
+        Disc("Inset",.033f,.576f,.039f,stone);
+        Disc("Foot",.072f,.607f,.019f,stone);
+        return ground;
     }
 
     static void ActionScene(GameObject hero, Camera camera, GameObject ground, float front,
@@ -206,7 +309,9 @@ public static class Guard
         Check(box.size.y>1.3f && box.size.y<3f,"Неверный масштаб Action.fbx.");
         ground.transform.position=Vector3.up*(box.min.y-.002f);
         // Запас на перспективу и ширину взмаха меча при портретном кадре 4:5.
-        var view=new Vector3(-.25f,-.062f,front).normalized;
+        box.Encapsulate(ground.transform.position+new Vector3(.61f,-.1f,.61f));
+        box.Encapsulate(ground.transform.position+new Vector3(-.61f,-.1f,-.61f));
+        var view=new Vector3(.29f,.112f,front).normalized;
         camera.transform.position=box.center+view*5;
         camera.transform.LookAt(box.center);
         float d=0;
@@ -300,31 +405,34 @@ public static class Guard
         Debug.Log($"Guard: motion={delta} m, seam={gap} m");
         Check(gap<.005f, "Граница цикла имеет скачок.");
         clip.SampleAnimation(hero,0);
-        var ground=new GameObject("Ground",typeof(MeshFilter),typeof(MeshRenderer));
-        ground.GetComponent<MeshFilter>().sharedMesh=Resources.GetBuiltinResource<Mesh>("Plane.fbx");
-        ground.transform.position=Vector3.up*(bounds.min.y-.002f);
-        var stone=Surface("Stone",Shader.Find("Standard"));
-        stone.color=new Color(.18f,.222f,.28f);
-        stone.SetFloat("_Glossiness",.21f);
-        ground.GetComponent<Renderer>().sharedMaterial=stone;
+        var ground=Plinth(bounds.min.y);
         RenderSettings.ambientMode=AmbientMode.Flat;
-        RenderSettings.ambientLight=new Color(.57f,.62f,.72f);
-        Sun("Key",new Vector3(.65f,-.87f,-front),new Color(1,.87f,.73f),1.35f,true);
-        Sun("Rim",new Vector3(-.6f,-.6f,front),new Color(.44f,.72f,1),2.1f);
-        Sun("Fill",new Vector3(-1,-.15f,-front*.55f),new Color(.56f,.71f,1),.68f);
+        RenderSettings.ambientLight=new Color(.41f,.46f,.54f);
+        Sun("Key",new Vector3(.75f,-.74f,-front),new Color(1,.835f,.68f),1.12f,true);
+        Sun("Rim",new Vector3(-.72f,-.34f,front),new Color(.44f,.72f,1),1.57f);
+        Sun("Fill",new Vector3(-1,-.15f,-front*.66f),new Color(.57f,.72f,1),.53f);
         var camera=new GameObject("Main Camera").AddComponent<Camera>();
         camera.tag="MainCamera";
         camera.clearFlags=CameraClearFlags.SolidColor;
         camera.backgroundColor=new Color(.06f,.095f,.15f);
         camera.fieldOfView=32;
-        var center=new Vector3(bounds.center.x,bounds.center.y,0);
-        camera.transform.position=center+new Vector3(.34f,.14f,2.1f*front)*h;
+        var center=new Vector3(bounds.center.x*.52f,bounds.center.y-.072f,0);
+        camera.transform.position=center+new Vector3(.53f,.24f,2.39f*front)*h;
         camera.transform.LookAt(center);
+        var portrait=new GameObject("Portrait").AddComponent<Camera>();
+        portrait.CopyFrom(camera);
+        portrait.enabled=false;
+        portrait.fieldOfView=24;
+        var face=new Vector3(0,bounds.max.y-.318f,.045f*front);
+        portrait.transform.position=face+new Vector3(.806f,.16f,1.76f*front);
+        portrait.transform.LookAt(face);
+        Samples(camera,tiles);
         AssetDatabase.SaveAssets();
         Check(EditorSceneManager.SaveScene(scene,Scene),"Не удалось сохранить сцену.");
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(Scene,true)};
         clip.SampleAnimation(hero,1.25f);
         Capture(camera);
+        Capture(portrait,"Portrait");
         Views(camera,bounds.center,h,front);
         clip.SampleAnimation(hero,0);
         InspectLoop(hero,clip,skins,camera);
