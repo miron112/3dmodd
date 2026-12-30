@@ -18,7 +18,8 @@ palette=dict(steel=('74889b',1,.34),edge=('c3d4dc',1,.24),black=('273244',1,.38)
  pants=('292938',0,.87),mail=('444859',1,.52),skin=('b9785b',0,.53),
  hair=('c4bcb0',0,.71),snow=('e2dfd8',0,.6),ash=('837b77',0,.65),
  enamel=('186575',1,.24),lip=('773932',0,.6),char=('100f17',0,.7))
-parts=[]
+palette.update(ivory=('dbcabc',0,.33),iris=('337f85',0,.18),scar=('8e4743',0,.54),brow=('55403b',0,.72),copper=('b56145',1,.37))
+parts=[];studs=[]
 def tube(a,c,r,m='steel',bone='Spine',n=16,profile=None,depth=1,fold=0):
  a,c=V(a),V(c)
  w=(c-a).normalized()
@@ -102,6 +103,7 @@ for side in [-1,1]:
    line((x-.042,y-.04,z-.025),(x+.042,y-.04,z-.025),.004,'gold','Thigh.L' if side>0 else 'Thigh.R',6)
   orb((x,y-.03,.995),(.01,.01,.01))
  for j in range(6):
+  studs.append(len(parts))
   q=.35+.33*j
   orb((side*(.327+.118*cos(q)),-.175*sqrt(1-(.118*cos(q)/.149)**2-(.066*sin(q)/.095)**2),1.486+.066*sin(q)),(.009,.009,.009),'gold','Upper.L' if side>0 else 'Upper.R',7,5)
 for j in range(4):
@@ -115,10 +117,56 @@ for s in [-1,1]:
   for a,c in zip(pts,pts[1:]):line(a,c,.0036,'gold',n=5)
 # Голова, маска и лицо
 H='Head'
-orb((0,0,1.774),(.144,.139,.184),'skin',H,32,18)
-orb((0,-.088,1.706),(.112,.084,.093),'skin',H,24)
-orb((0,-.167,1.722),(.031,.029,.026),'skin',H)
-orb((0,-.17,1.685),(.055,.007,.01),'lip',H)
+# Профиль головы. Смещения в миллиметровом масштабе задают скулы, надбровье, глазницы.
+def head(N):
+ rows=[[V((0,-.045,1.606))]]
+ for j in range(1,41):
+  z=1.606+.36*j/41
+  rz=np.interp(z,[1.606,1.64,1.71,1.76,1.82,1.88,1.93,1.966],[.025,.086,.124,.139,.137,.134,.10,.01])
+  ry=np.interp(z,[1.606,1.64,1.71,1.76,1.82,1.88,1.93,1.966],[.035,.112,.148,.149,.146,.14,.103,.015])
+  row=[]
+  for i in range(N):
+   q=2*pi*i/N;x=-rz*sin(q);y=ry*cos(q)
+   def g(cx,cz,sx,sz):return math.exp(-((abs(x)-cx)/sx)**2-((z-cz)/sz)**2)
+   if cos(q)<0:
+    y+=.016*g(.055,1.79,.037,.021)-.014*g(.052,1.824,.05,.019)-.014*g(.077,1.752,.037,.02)-.02*g(0,1.7,.067,.039)
+    y-=.033*g(0,1.767,.022,.046)
+    for dz in [1.847,1.858,1.867]:
+     y+=.0016*g(0,dz+.004*cos(x*40),.09,.0038)
+   row.append(V((x,y,z)))
+  rows.append(row)
+ return rows+[[V((0,0,1.966))]]
+head_id=len(parts)
+parts.append((head,50,80,'skin',H,False))
+orb((0,-.177,1.742),(.025,.031,.023),'skin',H,12,8)
+for s in (-1,1):
+ orb((.022*s,-.165,1.735),(.016,.017,.011),'skin',H,9,6)
+ orb((.015*s,-.196,1.731),(.007,.005,.0032),'brow',H,7,5)
+ orb((.137*s,-.002,1.76),(.026,.023,.052),'skin',H,10,8)
+ orb((.146*s,-.019,1.763),(.012,.008,.031),'scar',H,8,6)
+ orb((.151*s,-.021,1.739),(.008,.009,.012),'gold',H,8,5)
+ x=.054*s
+ orb((x,-.133,1.792),(.029,.012,.008),'ivory',H,13,8)
+ orb((x,-.148,1.792),(.008,.002,.008),'iris',H,9,7)
+ orb((x,-.15,1.792),(.005,.0015,.006),'char',H,8,6)
+ orb((x-.003,-.152,1.796),(.0018,.001,.0018),'snow',H,6,4)
+ for k in range(8):
+  def lash(j,up):
+   t=j/8
+   return V((s*(.022+.066*t),-.135-.011*sin(pi*t)+.014*t**3,1.788+.008*t+up*.011*sin(pi*t)))
+  for up in (-1,1):
+   line(lash(k,up),lash(k+1,up),.0042 if up>0 else .0033,'skin',H,6)
+  def brow(j):
+   t=j/8
+   return V((s*(.018+.083*t),-.158+.053*t*t,1.804+.018*sin(2.5*t)))
+  line(brow(k),brow(k+1),.008-.004*k/8,'brow',H,7)
+# След рассечения и медные скобы на соответствующей стороне шлема
+for j in range(5):
+ def wound(k):return (.065+.004*k,-.146+.0027*k,1.777-.007*k)
+ line(wound(j),wound(j+1),.0017,'scar',H,6)
+orb((0,-.165,1.699),(.048,.011,.007),'lip',H,12)
+orb((0,-.166,1.688),(.043,.008,.008),'skin',H,12)
+helmet_start=len(parts)
 tube((0,0,1.756),(0,0,2.008),.165,'steel',H,40,[(0,.98),(.1,1),(.42,.99),(.58,.93),(.75,.79),(.91,.49),(.99,.16)],.99)
 band(1.807,.169,.165,'black',H,.067)
 band(1.847,.169,.166,'gold',H,.013)
@@ -137,6 +185,10 @@ for i in range(10):
  def arc(j):return (0,-.165*cos(.154*j),1.851+.161*sin(.154*j))
  line(arc(i),arc(i+1),.012,'gold',H)
 gem(0,-.175,1.88,.027,H)
+for j in range(3):
+ x=.076+.009*j
+ line((x-.012,-.158+.005*j,1.872+.018*j),(x+.002,-.147+.005*j,1.86+.018*j),.0035,'copper',H,6)
+helmet_stop=len(parts)
 orb((0,-.129,1.656),(.104,.063,.098),'ash',H,22)
 # Конечности и наручи
 bones={'Root':((0,0,.93),(0,0,1.07),None),'Spine':((0,0,1.07),(0,0,1.62),'Root'),'Head':((0,0,1.62),(0,0,1.96),'Spine'),'Cape':((0,.15,1.58),(0,.33,.32),'Spine')}
@@ -180,6 +232,11 @@ for s,L in [(-1,'.R'),(1,'.L')]:
   x=s*(.166+j*.076)
   tube((x,-.156,.887),(x,-.156,1.064),.049,'boot' if j else 'steel',T,8)
   for z in [.914,1.034]:band(z,.051,.051,'gold',T,.018,x,-.156)
+# Пряжка на левом предплечье и три зарубки кампаний
+for j in range(3):
+ z=.955+.015*j
+ line((.418,-.221,z),(.446,-.235,z+.009),.0032,'copper','Fore.L',6)
+sword_start=len(parts)
 # Клинок
 def blade(t):return V((-.405,-.389,1.07))+V((.716,-.165,.678))*t
 for t,u,r,m in [(-.24,.185,.025,'boot'),(-.26,-.205,.044,'gold'),(.105,.18,.044,'gold'),(.172,1.12,.054,'edge'),(.19,1.108,.029,'ember')]:
@@ -190,6 +247,7 @@ gem(*tuple(blade(.16)+V((0,-.027,0))),.05,'Hand.R')
 
 
 # Плашки трёх форм — борода, бакенбарды и усы
+sword_end=len(parts)
 def card(j):
  u=(j%20-9.5)/10
  layer=j//20
@@ -199,22 +257,23 @@ def card(j):
   rows=[]
   for k in range(11):
    t=k/10
-   z=1.735-.007*layer-(.194-.095*abs(u)+.026*sin(phase))*t
+   z=1.717-.006*layer-(.194-.095*abs(u)+.026*sin(phase))*t
    x=.116*u*(1-.61*t)+.009*sin(7*t+phase)+.005*sin(11*t+phase)
    y=-.177+.087*u*u-.008*layer-.045*sin(t*pi)-.012*t
    if typ==1:x*=1.11;z+=.018
    if typ==2:
     x=(1 if u>0 else -1)*(.008+.089*t+.013*abs(u))
     y=-.217+.05*t-.006*layer
-    z=1.714-.066*t*t-.013*abs(u)
+    z=1.706-.066*t*t-.013*abs(u)
    rows.append([V((x+(i/5-.5)*.029*(1-.94*t),y+.002*cos(i),z+.003*sin(i)+.008*sin(phase))) for i in range(6)])
   return rows
  return create,5,20,['ash','hair','snow','hair','snow','hair'][layer],H,True
+# Динамический баланс полигонов при добавлении портрета
 # Бюджет меняем числом сегментов поперечного сечения
-factor=(72000-sum(n*k for f,n,k,m,bn,g in parts if g))/sum(n*k for f,n,k,m,bn,g in parts if not g)
+factor=(72800-sum(n*k for f,n,k,m,bn,g in parts if g))/sum(n*k for f,n,k,m,bn,g in parts if not g)
 pieces=[]
 for idx,(fn,n,k,m,bn,g) in enumerate(parts+[card(i) for i in range(120)]):
- N=n if g else max(4,round(n*factor))
+ N=n if g else max(5,round(n*factor))
  grid=fn(N)
  faces=[];coords=[];vs=sum(grid,[])
  start=0
@@ -237,10 +296,11 @@ for idx,(fn,n,k,m,bn,g) in enumerate(parts+[card(i) for i in range(120)]):
  levels=np.cumsum([0]+lengths)/sum(lengths)
  coords=[[(u,float(levels[round(v*(len(grid)-1))])) for u,v in face] for face in coords]
  cover=area/sum(lengths)
- pieces.append(dict(v=vs,f=faces,uv=coords,m=m,bn=bn,area=area,w=area/cover,cover=cover,hair=idx>=len(parts)))
+ pieces.append(dict(idx=idx,v=vs,f=faces,uv=coords,m=m,bn=bn,area=area,w=area/cover,cover=cover,hair=idx>=len(parts)))
 print('budget',factor,[sum(len(f)-2 for p in pieces if p['hair']==h for f in p['f']) for h in (False,True)],flush=True)
 tiles=[[] for i in range(7)]
 for p in sorted(pieces,key=lambda p:-p['w']):
+ if p['idx'] in studs[6:]:continue
  tile=tiles[6] if p['hair'] else min(tiles[:6],key=lambda t:sum(q['w'] for q in t))
  tile.append(p)
 def pack(group,x=0,y=0,w=1,h=1):
@@ -277,6 +337,10 @@ def maps(tile,size,num):
   if mt:detail+=.045*np.sin(U*43)+.19*((np.sin(132*U+48*T)>.992)&(grain>.5))
   if m in ['cloth','pants','velvet']:detail+=.055*np.sin(X*2.7)*np.cos(Y*2.7)+.06*ridges
   if m in ['boot','strap','skin']:detail+=.07*np.sin(23*U+np.sin(14*T))*np.cos(T*29)+grain*.023
+  if m=='skin':
+   detail+=.017*np.sin(134*U+np.cos(50*T))*np.sin(105*T)+.018*grain
+   if p['idx']==head_id:
+    detail-=.19*np.exp(-((U-.5)**2/.004+(T-.56)**2/.002))
   if p['hair']:
    strands=np.sin(47*U+2*np.sin(T*8)+.4*grain)
    detail+=.19*ridges+.18*strands-.15*(1-T)
@@ -302,6 +366,16 @@ def maps(tile,size,num):
     star=np.minimum(np.maximum(abs(P),abs(Q)),(abs(P)+abs(Q))*.7071)
     pigment+=.85*((abs(star-.127)<.006)|(abs(star-.087)<.003)|(abs(R-.206)<.004)|(abs(R-.222)<.003)|(abs(R-.05-.024*np.cos(8*angle))<.006))
    detail+=pigment*.14
+  if p['idx']==head_id:
+   # Неровная пигментация и шрам на скуле
+   detail+=.044*np.cos(U*67+np.sin(51*T))*np.cos(T*52)
+   detail-=.25*np.exp(-((U-.579+.10*(T-.48))/.0025)**2)*((T>.38)&(T<.51))
+  if m=='edge' and sword_start<=p['idx']<sword_end:
+   detail-=.55*(np.sin(U*42+T*91)>.975)*(T>.72)
+  if m=='cloth' and p['area']>.4:
+   mend=(abs(U-.263-.033*np.sin(T*21))<.014)&(T>.11)&(T<.28)
+   pigment[mend&(np.sin(T*530)>.13)]=.9
+   detail[mend]-=.22
   shade=1-.21*np.exp(-np.minimum(abs(T),abs(T-1))*16)
   color[sl]=np.clip(rgb*(1+detail[:,:,None]),0,255)
   if m in ('cloth','velvet'):
@@ -335,16 +409,24 @@ for i,tile in enumerate(tiles):
  pack(tile)
  fill=sum(p['box'][2]*p['box'][3]*p['cover'] for p in tile)
  area=sum(p['area'] for p in tile)
- size=math.ceil((2048)*sqrt(area/fill))
+ size=math.ceil((2680 if i==6 else 2048)*sqrt(area/fill))
  stats[1001+i]=[size,round(fill,5),round(size*sqrt(fill/area)/100,4)]
  print(i,stats[1001+i],flush=True)
  for p in tile:p['tile']=i
  mats.append(maps(tile,size,1001+i))
+for source,dest in zip(studs[:6],studs[6:]):
+ for key in ['tile','box']:pieces[dest][key]=pieces[source][key]
+with (engine/'Swatches.csv').open('w',encoding='utf8') as fp:
+ for m in palette:
+  choices=[p for p in pieces if p['m']==m]
+  if choices:
+   p=max(choices,key=lambda p:p['area'])
+   fp.write(','.join(map(str,[m,1001+p['tile'],*p['box']]))+'\n')
 def mesh(hair):
  vs=[];fs=[];uv=[];slots=[];weights={}
  for p in pieces:
   if p['hair']!=hair:continue
-  i=len(vs);vs.extend(p['v']);weights.setdefault(p['bn'],[]).extend(range(i,len(vs)))
+  i=len(vs);p['first']=i;vs.extend(p['v']);weights.setdefault(p['bn'],[]).extend(range(i,len(vs)))
   fs.extend([[i+j for j in face] for face in p['f']])
   x,y,w,h=p['box'];k=p['tile']
   uv.extend((k+x+w*u,y+h*v) for face in p['uv'] for u,v in face)
@@ -356,10 +438,33 @@ def mesh(hair):
  me.polygons.foreach_set('material_index',slots)
  me.polygons.foreach_set('use_smooth',[True]*len(fs))
  me.uv_layers.new().data.foreach_set('uv',np.asarray(uv,dtype='f').ravel())
+ # Каждое расхождение UV-координат по ребру отмечаем как шов
+ seen={}
+ for f in me.polygons:
+  for i in f.loop_indices:
+   j=f.loop_start+(i+1-f.loop_start)%f.loop_total
+   a,c=me.loops[i],me.loops[j]
+   pair=(uv[i],uv[j]) if a.vertex_index<c.vertex_index else (uv[j],uv[i])
+   if seen.setdefault(a.edge_index,pair)!=pair:me.edges[a.edge_index].use_seam=True
  o=b.data.objects.new(name,me);sc.collection.objects.link(o)
  for key,ids in weights.items():o.vertex_groups.new(name=key).add(ids,1,'REPLACE')
  return o
 major,hair=mesh(False),mesh(True)
+def vertices(p):return range(p['first'],p['first']+len(p['v']))
+major.vertex_groups.new(name='SharedStuds').add([v for j in studs[6:] for v in vertices(pieces[j])],1,'REPLACE')
+# Локтевые корректоры поворачиваются на половину угла предплечья
+for side in ['.L','.R']:
+ end=V(bones['Upper'+side][1])
+ parent='Fore'+side
+ bones['Elbow'+side]=(end,V(bones[parent][1]),'Upper'+side)
+ vg=major.vertex_groups.new(name='Elbow'+side)
+ for p in pieces:
+  if p['bn'] not in ['Upper'+side,parent] or p['m'] not in ('mail','pants','boot'):continue
+  for i in vertices(p):
+   v=major.data.vertices[i];x=(v.co-end).length
+   w=.74*max(0,1-(x/.156)**2)
+   if w>.0001:
+    vg.add([i],w,'REPLACE');major.vertex_groups[p['bn']].add([i],1-w,'REPLACE')
 
 # Градиенты веса на подоле и у подбородка
 def gradient(obj,base,child,top,bottom):
@@ -391,6 +496,9 @@ def rig():
   if name.startswith('IK'):bone.use_deform=False
  b.ops.object.mode_set(mode='OBJECT')
  for side in ['.L','.R']:
+  follow=ob.pose.bones['Elbow'+side].constraints.new('COPY_ROTATION')
+  follow.name='Half bend';follow.target=ob;follow.subtarget='Fore'+side
+  follow.target_space='LOCAL';follow.owner_space='LOCAL';follow.influence=.5
   shin=ob.pose.bones['Shin'+side]
   ik=shin.constraints.new('IK');ik.name='Foot plant';ik.target=ob;ik.subtarget='IK'+side
   ik.chain_count=2;ik.use_stretch=False;ik.iterations=80
@@ -414,6 +522,7 @@ def rig():
   pose('Cape',(.086*sin(2*t-.55),.09*cos(t),.085*sin(t-.7)),f)
   for s,l in [(1,'.L'),(-1,'.R')]:
    pose('Upper'+l,(.056*sin(t*s),0,.05*sin(2*t)),f)
+   pose('Hand'+l,(.026*sin(2*t-.94),.038*cos(t-.65),.027*sin(t-.7)),f)
    pose('Fore'+l,(.052*sin(2*t-.52),0,.033*cos(t)),f)
  ob.animation_data.action.name='Idle'
  sc.frame_set(1)
@@ -434,7 +543,7 @@ light('Fire',(-1.7,.8,1.5),260,(1,.24,.1),1.3)
 light('Fill',(2,-3,1.6),130,(.6,.79,1),2.4)
 sc.world=b.data.worlds.new('Night');sc.world.color=(.024,.033,.063)
 cam=b.data.objects.new('Camera',b.data.cameras.new('Portrait'));sc.collection.objects.link(cam);sc.camera=cam
-sc.render.engine='CYCLES';sc.cycles.samples=6;sc.cycles.use_denoising=True
+sc.render.engine='CYCLES';sc.cycles.samples=7;sc.cycles.use_denoising=True
 sc.render.resolution_percentage=100;sc.render.use_simplify=False;sc.render.use_stamp_filename=False;sc.render.image_settings.file_format='PNG'
 sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast'
 sc.use_nodes=True;nt=sc.node_tree;nt.nodes.clear()
@@ -473,7 +582,30 @@ for name,kind,scale,amount,materials in [('Leather pores','VORONOI',.007,.0018,[
  vg.add(ids,1,'REPLACE')
  stamp=b.data.textures.new(name,kind);stamp.noise_scale=scale
  mod=o.modifiers.new(name,'DISPLACE');mod.texture=stamp;mod.strength=amount;mod.vertex_group=name
+# У каждой маски свой масштаб, глубина и группа влияния.
+directory=model/'Alphas';directory.mkdir(exist_ok=True)
+yy,xx=np.mgrid[0:512,0:512]/512
+rand=np.random.default_rng(42)
+relief=np.full_like(xx,.5)
+for u,v,r in rand.uniform(0,1,(115,3)):
+ relief-=.41*np.exp(-((xx-u)**2+(yy-v)**2)/(.001+.015*r)**2)
+hide=.46+.23*np.sin(43*xx+np.sin(38*yy)*3)*np.cos(51*yy+np.sin(35*xx))+.075*rand.standard_normal(xx.shape)
+dents=.5-.39*np.exp(-((xx-.5)**2/.027+(yy-.49)**2/.015))+.18*np.exp(-((np.hypot(xx-.5,yy-.5)-.21)/.021)**2)
+weave=.5+.3*np.sin(32*pi*xx)*np.sin(32*pi*yy)+.11*np.sin(64*pi*yy)
+alpha_names=[]
+for name,field,selection,scale,power in [
+ ('Pores',relief,('skin',),.043,.00084),('Hide',hide,('boot','strap'),.041,.0017),
+ ('Dents',dents,('steel','edge'),.092,.0026),('Weave',weave,('cloth','velvet','pants'),.082,.00135)]:
+ maskfile=directory/(name+'.png');png(maskfile,np.clip(field*255,0,255).astype('uint8'))
+ label='Alpha '+name;alpha_names.append(label)
+ vg=o.vertex_groups.new(name=label);vg.add([i for p in pieces if not p['hair'] and p['m'] in selection for i in vertices(p)],1,'REPLACE')
+ mask=b.data.textures.new(label,'IMAGE');mask.image=b.data.images.load(str(maskfile))
+ mask.image.colorspace_settings.name='Non-Color';mask.image.filepath='//Alphas/'+maskfile.name
+ mask.extension='REPEAT';mask.repeat_x=mask.repeat_y=round(1/scale)
+ mod=o.modifiers.new(label,'DISPLACE');mod.texture=mask;mod.strength=power;mod.vertex_group=label;mod.texture_coords='LOCAL'
 save('Guard_HP.blend')
+for label in alpha_names:
+ o.modifiers.remove(o.modifiers[label]);o.vertex_groups.remove(o.vertex_groups[label])
 for name in ['Leather pores','Drape','Forging']:
  o.modifiers.remove(o.modifiers[name]);o.vertex_groups.remove(o.vertex_groups[name])
 o.modifiers.remove(d);o.modifiers.remove(sub)
@@ -482,6 +614,32 @@ o.modifiers.remove(d);o.modifiers.remove(sub)
 
 sc.frame_set(28)
 render(True)
+# Съёмный шлем. Прячем только пластины и визор.
+mask=major.vertex_groups.new(name='Visor')
+mask.add([i for p in pieces[helmet_start:helmet_stop] for i in vertices(p)],1,'REPLACE')
+openface=major.modifiers.new('Open visor','MASK');openface.vertex_group='Visor';openface.invert_vertex_group=True
+sc.frame_set(1)
+cam.location=(.22,-1.69,1.81);look(cam,(0,-.045,1.756));cam.data.lens=107
+sc.render.filepath='//../Render/Face.png'
+save('Face.blend')
+b.ops.render.render(write_still=True)
+major.modifiers.remove(openface);major.vertex_groups.remove(mask)
+# Выпуск контрольной копии оружия для осмотра отдельно от Major.
+import bmesh
+minor=b.data.objects.new('Minor',major.data.copy())
+bm=bmesh.new();bm.from_mesh(minor.data);bm.verts.ensure_lookup_table()
+keep={i for p in pieces[sword_start:sword_end] for i in vertices(p)}
+bmesh.ops.delete(bm,geom=[v for v in bm.verts if v.index not in keep],context='VERTS')
+bm.to_mesh(minor.data);bm.free()
+for ob in (major,hair,arm):sc.collection.objects.unlink(ob)
+sc.collection.objects.link(minor);b.context.view_layer.objects.active=minor;minor.select_set(True)
+cam.location=(-.06,-3.15,1.46);look(cam,blade(.42));cam.data.lens=65
+sc.render.filepath='//../Render/Blade.png'
+save('Blade.blend')
+b.ops.render.render(write_still=True)
+sc.collection.objects.unlink(minor)
+for ob in (major,hair,arm):sc.collection.objects.link(ob)
+b.context.view_layer.objects.active=arm
 sc.frame_set(115)
 arm.animation_data_clear()
 for key,v in {'Spine':(.16,-.32,-.13),'Head':(-.14,.28,.1),'Upper.L':(.23,.2,.39),'Cape':(.4,-.17,.23),'Thigh.R':(.39,0,-.1),'Shin.R':(-.55,0,.1)}.items():
@@ -504,7 +662,9 @@ base=b.context.object;base.name='Basalt'
 stone=b.data.materials.new('Basalt');stone.diffuse_color=(.038,.052,.082,1);stone.metallic=.42;stone.roughness=.38
 base.data.materials.append(stone)
 bev=base.modifiers.new('Rim','BEVEL');bev.width=.025;bev.segments=3
+camera(False)
 sc.render.filepath='//../Render/Action.png'
 save('Action.blend')
 render(False)
+
 
